@@ -3,7 +3,7 @@ export const ABSOLUTE = new Set(["hip_facing", "shoulder_facing", "r_foot", "l_f
 
 function knots(A, B, events) {
   const ka = [], kb = [];
-  for (const e of events) {
+  for (const e of [...events].sort((a, b) => (A.events[a] ?? 0) - (A.events[b] ?? 0))) {      // in a glide L_off comes before R_off
     if (e === "R_lift" || !(e in A.events) || !(e in B.events)) continue;   // R_lift has no fixed order against release
     const ta = A.events[e] / A.fps, tb = B.events[e] / B.fps;
     if (!ka.length || (ta > ka.at(-1) && tb > kb.at(-1))) { ka.push(ta); kb.push(tb); }

@@ -25,13 +25,13 @@
   <p id="gtext"></p>
   <form id="gform" hidden><label for="gpath">Folder in your Dropbox</label><input id="gpath" type="text" autocomplete="off" spellcheck="false"><button class="pill">Open</button></form>
   <button id="gsign" class="pill main" hidden>Sign in with Dropbox</button>
-  <p class="note" id="gnotes" hidden>Only people the results folder is shared with can see anything. This site can read your Dropbox files but never change them, and it only opens the results folder.</p>
+  <p class="note" id="gnotes" hidden>Only people the results folder is shared with can see anything. This site can read your Dropbox files but not change them, and it only opens the results folder. It asks separately if you ever save a ring fix, a toe board, a name or a throw type.</p>
 </section>
 
 <main>
   <section class="videos" aria-label="Videos">
     <article class="bubble clip" data-side="A">
-      <label class="pick"><i class="key a"></i><span class="sr">Clip A</span><select></select></label>
+      <div class="pick"><i class="key a"></i><button class="choose" aria-haspopup="dialog" aria-describedby="labA"><span></span></button><span class="sr" id="labA">Clip A, opens the calendar</span></div>
       <div class="pane"><video muted playsinline preload="auto"></video><canvas></canvas>
         <span class="tag ev"></span><span class="off"></span>
         <div class="zoom"><button class="round" data-z="1.5" aria-label="Zoom in">+</button><button class="round" data-z="0.6667" aria-label="Zoom out">−</button></div>
@@ -39,7 +39,7 @@
       <p class="info"></p>
     </article>
     <article class="bubble clip" data-side="B">
-      <label class="pick"><i class="key b"></i><span class="sr">Clip B</span><select></select></label>
+      <div class="pick"><i class="key b"></i><button class="choose" aria-haspopup="dialog" aria-describedby="labB"><span></span></button><span class="sr" id="labB">Clip B, opens the calendar</span></div>
       <div class="pane"><video muted playsinline preload="auto"></video><canvas></canvas>
         <span class="tag ev"></span><span class="off"></span>
         <div class="zoom"><button class="round" data-z="1.5" aria-label="Zoom in">+</button><button class="round" data-z="0.6667" aria-label="Zoom out">−</button></div>
@@ -77,6 +77,7 @@
     <div class="row"><span>Shift B</span><span class="stepper"><button class="round" id="offm" aria-label="Shift B back one frame">−</button><output id="off">0 frames</output><button class="round" id="offp" aria-label="Shift B forward one frame">+</button></span></div>
     <label class="row"><span>Minimum confidence (RTM)</span><span class="slide"><input id="thr" type="range" min="0" max="7" step="0.1"><output id="thrv"></output></span></label>
     <label class="row"><span>Skeleton on video</span><input type="checkbox" class="sw" id="skel"></label>
+    <label class="row"><span>Ring on video</span><input type="checkbox" class="sw" id="rim"></label>
     <label class="row"><span>Zoom follows athlete</span><input type="checkbox" class="sw" id="follow"></label>
     <label class="row"><span>Smooth graph (3 frames)</span><input type="checkbox" class="sw" id="smooth"></label>
     <label class="row"><span>Facing angles 0–360°</span><input type="checkbox" class="sw" id="mod"></label>
@@ -87,6 +88,8 @@
     <h2>Ring from above</h2>
     <canvas id="ring"></canvas>
     <div class="chips" id="layers"></div>
+    <div class="chips"><button id="fixA" hidden><i class="key a"></i>Fix ring of A</button><button id="fixB" hidden><i class="key b"></i>Fix ring of B</button></div>
+    <div class="chips"><button id="secA" hidden><i class="key a"></i>Center sector of A</button><button id="secB" hidden><i class="key b"></i>Center sector of B</button></div>
     <p class="note">Thick bar: hips, with an arrow for facing. Thin bar: shoulders. Dashed foot: in the air, so its position is unreliable. Hips and shoulders are drawn over the feet.</p>
   </section>
 
@@ -96,6 +99,50 @@
     <table><thead><tr><th scope="col">Event</th><th scope="col"><i class="key a"></i>A</th><th scope="col"><i class="key b"></i>B</th><th scope="col">B − A</th></tr></thead><tbody id="rows"></tbody></table>
   </section>
 </main>
+
+<dialog id="fix" aria-labelledby="fixtitle"><div class="fixbox">
+  <div class="calbar"><h2 id="fixtitle">Mark the ring</h2><span class="note" id="fixname"></span><button id="fixclose" class="round" aria-label="Close">×</button></div>
+  <div class="stage"><video muted playsinline preload="auto"></video><canvas></canvas>
+    <div class="zoom"><button class="round" id="fixin" aria-label="Zoom in">+</button><button class="round" id="fixout" aria-label="Zoom out">−</button></div></div>
+  <div class="fixside">
+    <p id="fixinfo" role="status"></p>
+    <div id="fixtools">
+      <label class="row"><span>Frame</span><input id="fixframe" type="range" min="0" max="1" step="1"></label>
+      <label class="row" id="fixtall"><span>Phone height in m, if you know it</span><input id="fixheight" type="text" inputmode="decimal" autocomplete="off"></label>
+      <div class="fixbar"><button id="fixdel" class="pill">Remove point</button><button id="fixclear" class="pill">Clear</button><button id="fixnone" class="pill" hidden>Remove old mark</button><button id="fixsend" class="pill main">Use this ring</button></div>
+      <p class="note">Grey dashes: the ring used now. To change the frame, clear the points first.</p>
+    </div>
+    <div id="fixask" hidden>
+      <p>Saving needs one more yes in Dropbox. Until now this site could only read your files; Dropbox will ask whether it may also change them. It only saves ring and toe board marks, names and throw types, in the results folder. Your points are kept.</p>
+      <div class="fixbar"><button id="fixback" class="pill">Back</button><button id="fixgo" class="pill main">Continue to Dropbox</button></div>
+    </div>
+  </div>
+</div></dialog>
+
+<dialog id="cal" aria-labelledby="caltitle"><div class="cal">
+  <div class="calbar"><i class="key"></i><h2 id="caltitle"></h2><select id="who" aria-label="Whose throws"></select><button id="calclose" class="round" aria-label="Close">×</button></div>
+  <div class="calbar" id="calhead"><button id="calprev" class="round" aria-label="Earlier month with throws">‹</button><b id="calmonth" aria-live="polite"></b><button id="calnext" class="round" aria-label="Later month with throws">›</button></div>
+  <div id="days"></div>
+  <button id="nodate" class="pill"></button>
+  <div id="throws" tabindex="-1"></div>
+</div></dialog>
+
+<dialog id="ren" aria-labelledby="rentitle"><div class="cal">
+  <div class="calbar"><h2 id="rentitle">Edit throw</h2><button id="renclose" class="round" aria-label="Close">×</button></div>
+  <p class="note" id="renwhat"></p>
+  <form id="renform">
+    <div class="chips" id="rennames"></div>
+    <label class="row"><span>Name</span><input id="renname" type="text" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="No name"></label>
+    <label class="row"><span>Throw type</span><select id="rentype"></select></label>
+    <p id="renmsg" role="status"></p>
+    <div class="fixbar"><button id="renok" class="pill main">Save</button></div>
+    <p class="note">Pick a name or type a new one. A new type redoes the clip with the steps of that kind of throw.</p>
+  </form>
+  <div id="renask" hidden>
+    <p>Saving needs one more yes in Dropbox. Until now this site could only read your files; Dropbox will ask whether it may also change them. It only saves ring and toe board marks, names and throw types, in the results folder.</p>
+    <div class="fixbar"><button id="renback" class="pill">Back</button><button id="rengo" class="pill main">Continue to Dropbox</button></div>
+  </div>
+</div></dialog>
 <script>if (location.protocol === "file:") document.getElementById("status").textContent = "Opened as a file, so it can't load the throws. Run web_serve.py and open http://localhost:8123";</script>
 <script type="module" src="app.js"></script>
 </body>

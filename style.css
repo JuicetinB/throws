@@ -1,19 +1,19 @@
 :root {
   color-scheme: light;
   --page: #e9edf1; --card: #ffffff; --inset: #f1f4f7; --ink: #191919; --ink2: #5d6369; --line: #dfe4e9; --axis: #a9b0b7;
-  --a: #257de0; --b: #f47230; --ringfill: #ebe6de; --shadow: 0 1px 2px #1a2a3a14, 0 6px 20px #1a2a3a0f;
+  --days: #dfe5ea; --a: #257de0; --b: #f47230; --ringfill: #ebe6de; --shadow: 0 1px 2px #1a2a3a14, 0 6px 20px #1a2a3a0f;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --page: #0f1114; --card: #191919; --inset: #262829; --ink: #efefef; --ink2: #a3a7ab; --line: #303335; --axis: #6d7276;
-    --a: #338ced; --b: #e76624; --ringfill: #36322d; --shadow: none;
+    --days: #262829; --a: #338ced; --b: #e76624; --ringfill: #36322d; --shadow: none;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page: #0f1114; --card: #191919; --inset: #262829; --ink: #efefef; --ink2: #a3a7ab; --line: #303335; --axis: #6d7276;
-  --a: #338ced; --b: #e76624; --ringfill: #36322d; --shadow: none;
+  --days: #262829; --a: #338ced; --b: #e76624; --ringfill: #36322d; --shadow: none;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -46,7 +46,10 @@ main { display: grid; gap: 14px; padding: 12px 18px 24px; max-width: 1500px; mar
 .ring { grid-area: ring; } .table { grid-area: table; }
 
 .pick { display: flex; align-items: center; gap: 8px; }
-.pick select { flex: 1; }
+.choose { flex: 1; min-width: 0; text-align: left; padding: 8px 14px; display: flex; align-items: center; gap: 8px; }
+.choose > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choose small { font-size: inherit; } .choose small:not(:empty)::before { content: " \b7  "; }
+.choose::after { content: ""; width: 12px; height: 11px; flex: none; border: 1.5px solid var(--ink2); border-top-width: 4px; border-radius: 3px; }
 .key { width: 14px; height: 14px; border-radius: 50%; flex: none; display: inline-block; }
 .key.a { background: var(--a); } .key.b { background: var(--b); }
 .pane { position: relative; overflow: hidden; border-radius: 18px; background: #101214; margin: 10px auto 6px; touch-action: pan-y; user-select: none;
@@ -103,6 +106,49 @@ th:first-child { text-align: left; }
 
 #gname, .picks[hidden] { display: none; }
 
+/* marking the ring by hand: the whole screen */
+.chips .key { width: 10px; height: 10px; margin-right: 7px; } .chips button[hidden] { display: none; }
+#fix { border: 0; padding: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; background: var(--card); color: var(--ink); }
+.fixbox { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px; max-width: 1500px; margin: auto;
+  padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+#fixname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage { position: relative; overflow: hidden; border-radius: 18px; background: #101214; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.stage video { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#fixinfo { min-height: 2.8em; } #fixinfo.bad { font-weight: 600; } #fixinfo.bad::before { content: "\26a0  "; }
+.fixbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 6px; } .fixbar .main { margin-left: auto; } .fixbar button:disabled { opacity: .4; cursor: default; }
+#fixheight { width: 84px; font: inherit; color: var(--ink); background: var(--inset); border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; }
+#fixframe { flex: 1; max-width: 420px; } #fixask p { margin: 0; }
+@media (orientation: landscape) { .fixbox { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) min(340px, 40vw); } .fixbox > .calbar { grid-column: 1 / -1; } .fixside { overflow-y: auto; } }
+
+/* the calendar: white days have throws */
+#cal { --side: var(--a); border: 0; padding: 0; background: none; color: var(--ink); width: min(380px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); }
+#cal[data-side="B"] { --side: var(--b); } #cal::backdrop { background: #0009; }
+.cal { background: var(--card); border-radius: 26px; padding: 16px; display: grid; gap: 10px; }
+.calbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .calbar[hidden] { display: none; }
+.calbar h2 { margin: 0; flex: none; } #who { flex: 1; } .calbar .key { background: var(--side); } .calbar button:disabled { opacity: .3; cursor: default; }
+#days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; justify-items: center; background: var(--days); border-radius: 20px; padding: 8px; } #days[hidden] { display: none; }
+.wd { font-size: 12px; color: var(--ink2); }
+.day { width: 38px; height: 38px; border-radius: 50%; padding: 0; display: grid; place-items: center; font-size: 14px; color: var(--ink2); opacity: .75; font-variant-numeric: tabular-nums; }
+button.day { background: #fff; color: #191919; font-weight: 650; opacity: 1; box-shadow: 0 1px 3px #0003; }
+button.day[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--days), 0 0 0 5px var(--side); }
+#nodate { font-size: 13.5px; justify-self: start; color: var(--ink2); } #nodate[aria-pressed="true"] { background: var(--ink); color: var(--card); }
+#throws { display: grid; gap: 6px; } #throws h3 { font-size: 15px; font-weight: 650; margin: 2px 0 0; } #throws .note { margin: 2px 4px 0; }
+.throw { text-align: left; padding: 10px 14px; border-radius: 16px; display: flex; gap: 10px; align-items: baseline; min-height: 42px; }
+.line { display: flex; gap: 6px; align-items: center; } .line .throw { flex: 1; min-width: 0; } .line .round { flex: none; }
+#ren { border: 0; padding: 0; background: none; color: var(--ink); width: min(380px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); } #ren::backdrop { background: #0009; }
+#ren .cal { display: block; } #ren p { margin: 6px 0; } #renform[hidden] { display: none; }
+#renname { flex: 1; min-width: 0; max-width: 240px; font: inherit; font-size: 16px; color: var(--ink); background: var(--inset); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+.throw b { font-weight: 600; flex: none; } .throw span { color: var(--ink2); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.throw[aria-current] { box-shadow: inset 0 0 0 2px var(--side); }
+@media (orientation: landscape) and (max-height: 640px) {        /* too low for both: the throws go beside the calendar */
+  #cal { width: min(680px, calc(100vw - 16px)); max-height: calc(100dvh - 12px); }
+  .cal { grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; gap: 6px 14px; padding: 10px 14px; }
+  .cal > * { grid-column: 1; } .cal > .calbar:first-child, #throws { grid-column: 2; } .cal > .calbar:first-child { grid-row: 1; }
+  #calhead { grid-row: 1; } #days { grid-row: 2; } #nodate { grid-row: 3; } #throws { grid-row: 2 / span 3; align-content: start; }
+  .day { width: 34px; height: 34px; } #days { gap: 2px 4px; padding: 6px; } span.day:empty { height: 0; }
+}
+
 main[hidden], .bubble.gate[hidden] { display: none; }
 .bubble.gate { max-width: 480px; margin: 12vh auto; padding: 26px; display: grid; gap: 14px; justify-items: start; }
 .gate h2 { font-size: 19px; margin: 0; }
@@ -118,7 +164,8 @@ main[hidden], .bubble.gate[hidden] { display: none; }
   .bubble { border-radius: 20px; padding: 10px; }
   .clip { padding: 7px; }
   .pick { gap: 5px; } .pick .key { width: 11px; height: 11px; margin-left: 3px; }
-  .pick select { font-size: 13px; padding: 7px 24px 7px 10px; background-position: right 13px center, right 8px center; }
+  .choose { font-size: 13px; padding: 5px 12px; gap: 5px; border-radius: 16px; line-height: 1.25; }
+  .choose :is(span, small) { display: block; overflow: hidden; text-overflow: ellipsis; } .choose small { color: var(--ink2); font-size: 12px; } .choose small:not(:empty)::before { content: none; }
   .pane { margin: 6px auto 3px; border-radius: 15px; max-height: 42vh; }
   .info { font-size: 11px; }
   .transport { padding: 6px 10px; gap: 8px; }
@@ -126,7 +173,7 @@ main[hidden], .bubble.gate[hidden] { display: none; }
   .now { margin-top: 6px; }
   .ring canvas { max-width: 420px; margin: auto; }
 }
-@media (max-width: 900px) and (pointer: coarse) { select, .seg button, .chips button { min-height: 40px; } }
+@media (max-width: 900px) and (pointer: coarse) { select, .choose, .seg button, .chips button { min-height: 40px; } }
 
 /* Small landscape screens (phone on its side, small laptop): videos and graph fill the first screen, every selector is
    below. app.js moves the pickers into .picks under the same condition. */
@@ -155,3 +202,4 @@ main[hidden], .bubble.gate[hidden] { display: none; }
   .transport { padding: 3px 8px; } .round.big { width: 38px; height: 38px; } .zoom { gap: 4px; }
   .graph .note { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+#fixtall[hidden] { display: none; }

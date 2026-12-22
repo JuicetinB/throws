@@ -1,5 +1,6 @@
 import { openSource } from "./data.js";
 import { Sync, values, wrap180, ABSOLUTE } from "./sync.js";
+import { Fix, outline, RING_R } from "./ring.js";
 
 const $ = q => document.querySelector(q);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -7,17 +8,18 @@ const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
 
 const EVENT = { R_off: ["R off", "Right foot leaves"], L_off: ["L off", "Left foot leaves"], R_TD: ["R down", "Right foot lands"],
   L_TD: ["L down", "Left foot lands"], R_lift: ["R lift", "Right foot lifts"], release: ["release", "Release"], R_rev: ["reverse", "Reverse lands"] };
-const TYPE = { half: "half turn", standing: "standing throw", unclear: "type unclear" };
-const GROUP = { mine: "My throws", reference: "Other athletes", session: "Session test" };
+const TYPE = { half: "half turn", glide: "glide", standing: "standing throw", south_african: "South African drill", unclear: "type unclear" };
+const KINDS = { full: "Full throw", half: "Half turn", glide: "Glide", standing: "Standing throw", south_african: "South African drill" };      // what can be chosen by hand
+const GROUP = { mine: "My throws" }, REF = "Reference", UNNAMED = new Set(["reference", "session", "No name", "Other athletes"]);   // throws without a name
 const BONES = [[5, 7], [7, 9], [6, 8], [8, 10], [5, 6], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
   [15, 19], [15, 17], [16, 22], [16, 20], [0, 5], [0, 6]];
 const LEFT = new Set([5, 7, 9, 11, 13, 15, 17, 18, 19]);
-const RING_R = 2.135 / 2, J = 23;
+const J = 23;
 
 // ---------------------------------------------------------------- settings, remembered in this browser
 const KEY = "throw-comparison";
-const S = { a: null, b: null, metric: "separation", source: "SAM", mode: "phase", anchor: "release", range: "throw", speed: "0.25", thr: 3,
-  skel: true, follow: true, smooth: true, mod: false, feet: true, hips: true, shoulders: true, trail: true, theme: null };
+const S = { a: null, b: null, whoA: "", whoB: "", metric: "separation", source: "SAM", mode: "phase", anchor: "release", range: "throw", speed: "0.25", thr: 3,
+  skel: true, rim: false, follow: true, smooth: true, mod: false, feet: true, hips: true, shoulders: true, trail: true, theme: null };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { /* start fresh */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* private window */ } };
 const say = t => { $("#status").textContent = t; };
@@ -30,7 +32,7 @@ class Pane {
     this.side = side;
     this.root = $(`.clip[data-side="${side}"]`);
     const q = s => this.root.querySelector(s);
-    [this.select, this.box, this.video, this.canvas, this.info] = [q("select"), q(".pane"), q("video"), q("canvas"), q(".info")];
+    [this.choose, this.box, this.video, this.canvas, this.info] = [q(".choose"), q(".pane"), q("video"), q("canvas"), q(".info")];
     [this.tagEv, this.offMsg] = [q(".ev"), q(".off")];
     this.clip = null; this.shown = 0; this.want = 0; this.view = [1, 0, 0]; this.load_no = 0;
     this.video.addEventListener("seeked", () => { this.asked = null; if (!this.video.requestVideoFrameCallback) this.shown = this.want; this.pump(); draw(); });
@@ -52,6 +54,7 @@ class Pane {
 
   async load(id) {
     const no = ++this.load_no;
+    this.name(id);
     say(`Loading ${id}…`);
     try {
       const [clip, blob] = await Promise.all([src.clip(id), src.video(id)]);
@@ -64,7 +67,7 @@ class Pane {
       await ready;
       if (no !== this.load_no) return false;
       clip.samAt = new Map(clip.sam ? clip.sam.frames.map((f, i) => [f, i]) : []);
-      this.clip = clip; this.shown = 0; this.asked = null; this.view = [1, 0, 0];
+      this.clip = clip; this.id = id; this.shown = 0; this.asked = null; this.view = [1, 0, 0];
       this.box.style.aspectRatio = `${clip.size[0]} / ${clip.size[1]}`;
       this.box.style.setProperty("--ar", clip.size[0] / clip.size[1]);
       this.video.play().then(() => { if (!playing) this.video.pause(); }).catch(() => {});   // iPhones show no frame before a first play
@@ -72,10 +75,12 @@ class Pane {
       return true;
     } catch (e) {
       if (e.code === "signin") gate(e);
-      else if (no === this.load_no) say(`Couldn't load ${id}: ${e.message}`);
+      else if (no === this.load_no) { say(`Couldn't load ${id}: ${e.message}`); if (this.id) this.name(this.id); }
       return false;
     }
   }
+
+  name(id) { const c = index.clips.find(c => c.id === id); const [first, ...rest] = label(c); this.choose.title = [first, ...rest].join(" \u00b7 "); this.choose.firstChild.replaceChildren(el("span", { textContent: first }), el("small", { textContent: rest.join(" \u00b7 ") })); }
 
   // --- stepping: one seek at a time, always towards the newest wanted frame
   seek(f) { this.want = clamp(Math.round(f), 0, this.clip.n - 1); this.pump(); }
@@ -153,8 +158,12 @@ class Pane {
     this.box.classList.toggle("zoomed", z > 1);
     const g = fit(this.canvas, w, h), goal = sync.frame(this.side, master), out = goal < -0.5 ? "Before the clip starts" : goal > c.n - 0.5 ? "After the clip ends" : "";
     this.offMsg.textContent = out;
-    const by = this.source(f);
-
+    const by = this.source(f), H = S.rim && !out && c.ring?.H?.slice(9 * f, 9 * f + 9);
+    if (H?.length === 9 && H[0] !== null) {
+      g.strokeStyle = "#ffd83c"; g.lineWidth = 2; g.beginPath();
+      for (const [x, y] of outline(H)) g.lineTo((x - x0) * k, (y - y0) * k);
+      g.closePath(); g.stroke();
+    }
     if (S.skel && !out) {
       const i = by === "SAM" ? c.samAt.get(f) : f, kp = by === "SAM" ? c.sam.kp : c.kp;
       const ok = j => by === "SAM" ? kp[(i * J + j) * 2] !== null : c.sc[f * J + j] >= S.thr;
@@ -402,11 +411,95 @@ function resync(keep = true) {
 }
 
 // ---------------------------------------------------------------- controls
-function label(c) {
-  const d = c.date ? new Date(c.date + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
-  const name = c.name ?? (c.group === "session" ? c.id.replace(/^test_t0?(\d+)_back$/, "Throw $1") : c.group === "reference" ? c.id.replace(/^ref_[\d-]+_?/, "") : c.id);
-  return [c.throw && `Throw ${c.throw}`, d, name, TYPE[c.type], c.warning && `⚠ ${c.warning}`].filter(Boolean).join(" · ");
+const day = d => new Date(`${d}T12:00`);
+const plain = c => (c.name ?? c.id).replace(/^test_t0?(\d+)_back$/, "Throw $1").replace(/^ref_/, "").replace(/20\d\d-\d\d-\d\d/, "").replace(/^[\s_-]+/, "");
+const extra = c => [/^\d*$/.test(plain(c)) && (c.no || c.date) ? "" : plain(c), TYPE[c.type], c.warning && `\u26a0 ${c.warning}`];
+const label = c => [c.date && day(c.date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }), c.no && `Throw ${c.no}`, ...extra(c)].filter(Boolean);
+
+// You first, then by name, the unnamed ones last.
+const people = clips => { const has = new Set(clips.map(c => c.group)), mid = [...has].filter(g => g !== "mine" && g !== REF).sort((p, q) => p.localeCompare(q)); return ["mine", ...mid, REF].filter(g => has.has(g)); };
+
+// Newest day first, each day in the order it was thrown, and c.no = 1, 2, ... where an athlete has several that day.
+// The order is the filming time if every video of that day has one, else the file name (phones count upwards).
+function order(clips) {
+  const days = new Map();
+  for (const c of clips) c.raw = c.group;
+  for (const c of clips) if (!c.group || UNNAMED.has(c.group)) c.group = REF;
+  for (const c of clips) { const k = `${c.date || ""}|${c.group}`; days.set(k, [...(days.get(k) ?? []), c]); }
+  for (const list of days.values()) {
+    const timed = list.every(c => c.time), text = (p, q) => p.localeCompare(q, undefined, { numeric: true });
+    list.sort((p, q) => (timed ? p.time.localeCompare(q.time) : 0) || text(plain(p), plain(q)) || (p.throw ?? 0) - (q.throw ?? 0) || text(p.id, q.id));
+    if (list[0].date && list.length > 1) list.forEach((c, i) => { c.no = i + 1; });
+  }
+  const names = people(clips);
+  return [...days.values()].sort((p, q) => (q[0].date || "").localeCompare(p[0].date || "") || names.indexOf(p[0].group) - names.indexOf(q[0].group)).flat();
 }
+
+// ---------------------------------------------------------------- the calendar: pick a day, then a throw of that day
+const Cal = {
+  open(side) {
+    this.side = side;
+    const names = people(index.clips), key = `who${side}`, who = $("#who");
+    if (!names.includes(S[key])) S[key] = "";
+    who.replaceChildren(new Option("Everyone", ""), ...names.map(g => new Option(GROUP[g] ?? g, g)));
+    who.value = S[key];
+    who.onchange = () => { S[key] = who.value; save(); this.filter(); };
+    $("#cal").dataset.side = side;
+    $("#caltitle").textContent = `Clip ${side}`;
+    this.filter();
+    $("#cal").showModal();
+  },
+  // the chosen person's throws only; starts at the clip that is open, else at their newest day
+  filter() {
+    const who = S[`who${this.side}`];
+    this.clips = index.clips.filter(c => !who || c.group === who);
+    this.months = [...new Set(this.clips.filter(c => c.date).map(c => c.date.slice(0, 7)))].sort();
+    const c = this.clips.find(c => c.id === P[this.side].id) ?? this.clips.find(c => c.date);
+    this.date = c?.date || null; this.month = this.date?.slice(0, 7) ?? this.months.at(-1);
+    this.draw();
+  },
+  go(k) { this.month = this.months[this.months.indexOf(this.month) + k]; this.date = this.clips.filter(c => c.date?.startsWith(this.month)).map(c => c.date).sort().at(-1); this.draw(); },
+  draw() {
+    const at = this.months.indexOf(this.month), has = new Map(), grid = $("#days");
+    for (const c of this.clips) if (c.date) has.set(c.date, (has.get(c.date) ?? 0) + 1);
+    $("#calprev").disabled = at <= 0; $("#calnext").disabled = at < 0 || at >= this.months.length - 1;
+    $("#calhead").hidden = grid.hidden = !this.month;
+    if (this.month) {
+      const [y, m] = this.month.split("-").map(Number), first = new Date(y, m - 1, 1, 12), n = new Date(y, m, 0).getDate();
+      $("#calmonth").textContent = first.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      const week = [...Array(7)].map((_, i) => el("span", { className: "wd", textContent: new Date(2023, 0, 1 + i, 12).toLocaleDateString(undefined, { weekday: "narrow" }) }));
+      const cells = [...Array(first.getDay())].map(() => el("span"));
+      for (let d = 1; d <= n; d++) {
+        const date = `${this.month}-${String(d).padStart(2, "0")}`, k = has.get(date);
+        if (!k) { cells.push(el("span", { className: "day", textContent: d })); continue; }
+        const b = el("button", { className: "day", textContent: d, onclick: () => { this.date = date; this.draw(); $("#days [aria-pressed=true]").focus(); } });
+        b.setAttribute("aria-pressed", date === this.date);
+        b.setAttribute("aria-label", `${day(date).toLocaleDateString(undefined, { day: "numeric", month: "long" })}, ${k} throw${k > 1 ? "s" : ""}`);
+        cells.push(b);
+      }
+      while (cells.length < 42) cells.push(el("span", { className: "day" }));           // always six weeks, so nothing below jumps
+      grid.replaceChildren(...week, ...cells);
+    }
+    const undated = this.clips.filter(c => !c.date).length;
+    $("#nodate").hidden = !undated; $("#nodate").textContent = `Without a date (${undated})`; $("#nodate").setAttribute("aria-pressed", !this.date);
+    $("#nodate").onclick = () => { this.date = null; this.draw(); };
+    const list = this.clips.filter(c => (c.date || null) === this.date), out = [];
+    out.push(el("h3", { textContent: this.date ? day(this.date).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }) : "Without a date" }));
+    for (const g of new Set(list.map(c => c.group))) {
+      if (!S[`who${this.side}`]) out.push(el("p", { className: "note", textContent: GROUP[g] ?? g }));
+      for (const c of list.filter(c => c.group === g)) {
+        const b = el("button", { className: "throw", onclick: () => { $("#cal").close(); pick(this.side, c.id); } },
+          el("b", { textContent: c.no ? `Throw ${c.no}` : c.date ? "Throw" : plain(c) }), el("span", { textContent: [c.time?.slice(0, 5), ...(c.date ? extra(c) : extra(c).slice(1))].filter(Boolean).join(" \u00b7 ") }));
+        if (c.id === P[this.side].id) b.setAttribute("aria-current", "true");
+        if (!src.remote || !index.watched) { out.push(b); continue; }
+        const r = el("button", { className: "round", textContent: "\u270e", title: "Change the athlete or the throw type", onclick: () => Ren.open(c) });
+        r.setAttribute("aria-label", `Edit ${b.firstChild.textContent}`);
+        out.push(el("div", { className: "line" }, b, r));
+      }
+    }
+    $("#throws").replaceChildren(...out);
+  },
+};
 async function pick(side, id) {
   stop();
   if (!await P[side].load(id)) return;
@@ -416,16 +509,20 @@ async function pick(side, id) {
 }
 function bind() {
   for (const s of "AB") {
-    const names = [...new Set([...Object.keys(GROUP), ...index.clips.map(c => c.group).sort()])];
-    const groups = names.map(g => { const o = el("optgroup", { label: GROUP[g] ?? g }); o.append(...index.clips.filter(c => c.group === g).sort((p, q) => (q.date || "").localeCompare(p.date || "")).map(c => new Option(label(c), c.id))); return o; });
-    P[s].select.append(...groups.filter(o => o.children.length));
-    P[s].select.onchange = e => pick(s, e.target.value);
+    P[s].choose.onclick = () => Cal.open(s);
   }
+  $("#ren").onclick = e => { if (e.target === $("#ren")) $("#ren").close(); };
+  $("#renclose").onclick = () => $("#ren").close(); $("#renback").onclick = () => Ren.panel(false);
+  $("#renname").oninput = $("#rentype").onchange = () => Ren.mark();
+  $("#renform").onsubmit = e => { e.preventDefault(); if (!$("#renok").disabled) Ren.send(); };
+  $("#calprev").onclick = () => Cal.go(-1); $("#calnext").onclick = () => Cal.go(1);
+  $("#calclose").onclick = () => $("#cal").close();
+  $("#cal").onclick = e => { if (e.target === $("#cal")) $("#cal").close(); };          // a tap beside it
   $("#metric").append(...Object.entries(index.metrics).map(([k, v]) => new Option(v, k)));
   $("#anchor").append(...index.events.map(e => new Option(EVENT[e][1], e)));
   const change = { metric: drawGraph, anchor: resync, mode: resync, range: resync, speed: () => {} };
   for (const id in change) { const e = $(`#${id}`); e.value = S[id]; e.onchange = () => { S[id] = e.value; save(); marksSource(); change[id](); draw(); }; }
-  for (const id of ["skel", "follow", "smooth", "mod"]) { const e = $(`#${id}`); e.checked = S[id]; e.onchange = () => { S[id] = e.checked; save(); drawGraph(); draw(); }; }
+  for (const id of ["skel", "rim", "follow", "smooth", "mod"]) { const e = $(`#${id}`); e.checked = S[id]; e.onchange = () => { S[id] = e.checked; save(); drawGraph(); draw(); }; }
   const thr = $("#thr"); thr.value = S.thr; $("#thrv").textContent = S.thr.toFixed(1);
   thr.oninput = () => { S.thr = +thr.value; $("#thrv").textContent = S.thr.toFixed(1); save(); drawGraph(); draw(); };
 
@@ -433,6 +530,12 @@ function bind() {
   marksSource();
   $("#layers").append(...[["feet", "Feet"], ["hips", "Hips"], ["shoulders", "Shoulders"], ["trail", "Footprints"]].map(([k, v]) => { const b = el("button", { textContent: v }); b.setAttribute("aria-pressed", S[k]); b.onclick = () => { S[k] = !S[k]; b.setAttribute("aria-pressed", S[k]); save(); draw(); }; return b; }));
 
+  for (const s of "AB") {
+    for (const [b, board] of [[$(`#fix${s}`), false], [$(`#sec${s}`), true]]) {
+    b.hidden = !(src.remote && index.watched);
+    b.onclick = () => { if (!P[s].clip) return; stop(); if (board && !P[s].clip.ring) return flash(`Clip ${s} has no ring. Fix its ring first, then center the sector.`); Fix.open({ board, id: P[s].id, name: label(index.clips.find(c => c.id === P[s].id)).join(" \u00b7 "), clip: P[s].clip, url: P[s].url, frame: P[s].shown, send: r => sendFix(board ? "sectors" : "ring_fixes", r) }); };
+    }
+  }
   $("#play").onclick = () => playing ? stop() : play();
   $("#prev").onclick = () => step(-1); $("#next").onclick = () => step(1);
   $("#scrub").oninput = e => { stop(); if (both()) setMaster(+e.target.value); };
@@ -441,7 +544,7 @@ function bind() {
   $("#theme").onclick = () => { const dark = getComputedStyle(document.documentElement).colorScheme === "dark"; S.theme = dark ? "light" : "dark"; document.documentElement.dataset.theme = S.theme; save(); draw(); };
 
   addEventListener("keydown", e => {
-    if (e.target.matches("select, input[type=range]") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if ($("#cal").open || e.target.matches("select, input[type=range]") || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === " " && !e.target.matches("button, input")) { e.preventDefault(); playing ? stop() : play(); }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") { const k = e.key === "ArrowLeft" ? -1 : 1; e.preventDefault(); if (e.shiftKey) { off += k; resync(); } else step(k); }
   });
@@ -477,17 +580,83 @@ function marksSource() {
   for (const b of $("#source").children) { b.setAttribute("aria-checked", b.dataset.k === S.source); b.classList.toggle("none", !index.has[S.metric].includes(b.dataset.k)); }
 }
 
+const SENT = { sectors: "Toe board sent. The angles are turned to it in about a minute if the desktop is on.", ring_fixes: "Ring sent. The clip is redone in about a minute if the desktop is on.", names: "Name sent. It changes in about a minute if the desktop is on.",
+  types: "Throw type sent. The clip is redone in about a minute if the desktop is on.", both: "Name and throw type sent. They change in about a minute if the desktop is on." };
+const sentText = dirs => SENT[dirs.length > 1 ? "both" : dirs[0]];
+// a marked ring goes to Dropbox; the first time, Dropbox has to be asked for permission to save
+async function sendFix(dir, fix) {
+  if (!src.canSave) {
+    Fix.panel(true);
+    $("#fixback").onclick = () => Fix.panel(false);
+    $("#fixgo").onclick = () => src.askToSave([[dir, fix]]);
+    return;
+  }
+  await src.saveRequest(dir, fix);
+  Fix.close();
+  flash(SENT[dir]);
+  queue(true);
+}
+// giving a throw to another athlete, or another type, the same way
+const Ren = {
+  open(c) {
+    this.clip = c;
+    const names = people(index.clips).filter(g => g !== REF).map(g => GROUP[g] ?? g), now = c.group === REF ? "" : GROUP[c.group] ?? c.group;
+    $("#renwhat").textContent = label(c).join(" \u00b7 ");
+    $("#renname").value = now;
+    $("#rennames").replaceChildren(...[...names, ""].map(n => {
+      const b = el("button", { type: "button", textContent: n || "No name", onclick: () => { $("#renname").value = n; this.mark(); } }); b.dataset.n = n; return b; }));
+    $("#rentype").replaceChildren(new Option(c.type_set || !c.type ? "Detect it" : `Detected: ${c.type === "unclear" ? "unclear" : KINDS[c.type].toLowerCase()}`, ""), ...Object.entries(KINDS).map(([k, t]) => new Option(t, k)));
+    $("#rentype").value = this.kind = c.type_set ? c.type : "";
+    $("#renmsg").textContent = "";
+    this.was = now; this.panel(false); this.mark();
+    $("#ren").showModal();
+  },
+  value: () => $("#renname").value.trim().replace(/\s+/g, " "),
+  mark() {
+    const v = this.value();
+    for (const b of $("#rennames").children) b.setAttribute("aria-pressed", b.dataset.n.toLowerCase() === v.toLowerCase());
+    $("#renok").disabled = v === this.was && $("#rentype").value === this.kind;
+  },
+  panel(ask) { $("#renform").hidden = ask; $("#renask").hidden = !ask; },
+  async send() {
+    const v = this.value();
+    if (v && (!/^[\p{L}\p{N}]/u.test(v) || /[\\/:*?"<>|]/.test(v))) { $("#renmsg").textContent = "Use letters, digits and spaces."; return; }
+    const base = { version: 1, clip: this.clip.id, made: new Date().toISOString() }, kind = $("#rentype").value, todo = [];
+    if (kind !== this.kind) todo.push(["types", { ...base, type: kind || null }]);
+    if (v !== this.was) todo.push(["names", { ...base, athlete: v || null }]);
+    if (!src.canSave) { this.panel(true); $("#rengo").onclick = () => src.askToSave(todo); return; }
+    $("#renok").disabled = true; $("#renmsg").textContent = "Sending\u2026";
+    try { for (const r of todo) await src.saveRequest(...r); } catch (e) { $("#renmsg").textContent = e.message; $("#renok").disabled = false; return; }
+    $("#ren").close(); $("#cal").close();
+    flash(sentText(todo.map(r => r[0])));
+    queue(true);
+  },
+};
+let flashed = 0;
+function flash(t) { say(t); clearTimeout(flashed); flashed = setTimeout(() => { if ($("#status").textContent === t) say(""); }, 12000); }
+
 // what the desktop is doing with the uploads, and whether there are new throws to load
-async function queue() {
+let polling = 0;
+async function queue(soon = false) {
+  clearTimeout(polling);
   try {
-    const { videos } = await src.status(), n = s => videos.filter(v => v.state === s).length, busy = videos.find(v => v.state === "processing");
-    const fresh = (await src.index()).clips.filter(c => !index.clips.some(o => o.id === c.id)).length;
-    const parts = [busy && `Processing ${busy.file.split("/").at(-1)}`, n("waiting") && `${n("waiting")} waiting`, n("failed") && `${n("failed")} failed`].filter(Boolean);
+    const { videos, fixes = [], sectors = [], types = [], names = [] } = await src.status(), n = s => videos.filter(v => v.state === s).length, busy = videos.find(v => v.state === "processing");
+    const now = (await src.index()).clips, moved = new Map(names.filter(x => x.state === "done" && x.now !== x.clip).map(x => [x.clip, x.now])),
+      gone = index.clips.filter(o => !now.some(c => c.id === o.id)).length,           // renamed: back under a new id
+      named = gone > 0 || now.some(c => index.clips.some(o => o.id === c.id && o.raw !== c.group)),
+      fresh = Math.max(0, now.filter(c => !index.clips.some(o => o.id === c.id)).length - gone), redone = now.filter(c => index.clips.some(o => o.id === c.id && o.version !== c.version)).length;
+    const name = id => { const c = index.clips.find(c => c.id === id); return c ? label(c).join(" \u00b7 ") : id; }, recent = f => f.message && f.finished && Date.now() - new Date(f.finished.replace(" ", "T")) < 864e5, bad = fixes.filter(recent), wrong = names.filter(recent), work = fixes.find(f => f.state === "processing"), retype = types.find(f => f.state === "processing"), odd = types.filter(recent), boards = sectors.filter(f => f.state === "waiting" || f.state === "processing").length, lost = sectors.filter(recent), kinds = types.filter(f => f.state === "waiting").length, ring = fixes.filter(f => f.state === "waiting").length;
+    const parts = [work && `Redoing the ring of ${name(work.clip)}`, ring && `${ring} ring fix${ring > 1 ? "es" : ""} waiting`, boards && "Centering a sector", lost.length && `Sector of ${name(lost[0].clip)}: ${lost[0].message}`, retype && `Redoing ${name(retype.clip)} with its new type`, kinds && `${kinds} type change${kinds > 1 ? "s" : ""} waiting`, odd.length && `Type of ${name(odd[0].clip)}: ${odd[0].message}`, bad.length && `Ring fix of ${name(bad[0].clip)}: ${bad[0].message}`, wrong.length && `Name of ${name(wrong[0].now)}: ${wrong[0].message}`, busy && `Processing ${busy.file.split("/").at(-1)}`, n("waiting") && `${n("waiting")} waiting`, n("failed") && `${n("failed")} failed`].filter(Boolean);
     $("#queue").replaceChildren(parts.join(" · "));
     $("#queue").title = videos.filter(v => v.state === "failed").map(v => `${v.file}: ${v.message}`).join("\n");
-    if (fresh) $("#queue").append(" ", el("button", { className: "pill", textContent: `Show ${fresh} new throw${fresh > 1 ? "s" : ""}`, onclick: () => location.reload() }));
+    // a renamed clip has a new id: stay on it
+    const reload = () => { for (const s of ["a", "b"]) S[s] = moved.get(S[s]) ?? S[s]; save(); location.reload(); };
+    if (fresh) $("#queue").append(" ", el("button", { className: "pill", textContent: `Show ${fresh} new throw${fresh > 1 ? "s" : ""}`, onclick: reload }));
+    else if (redone) $("#queue").append(" ", el("button", { className: "pill", textContent: "Show the updated throw", onclick: reload }));
+    else if (named) $("#queue").append(" ", el("button", { className: "pill", textContent: "Show the new name", onclick: reload }));
+    if (work || ring || retype || kinds || boards) soon = true;
   } catch { /* offline for a moment: try again next time */ }
-  setTimeout(queue, 30000);
+  polling = setTimeout(queue, soon === true ? 8000 : 30000);
 }
 
 // the card shown instead of the throws: sign in, choose the folder, or what is wrong
@@ -507,10 +676,17 @@ function gate(e) {
 async function start() {
   if (S.theme) document.documentElement.dataset.theme = S.theme;
   say("Loading…");
+  let news = "";
   try {
     src = await openSource();
     if (src.remote) {
-      await src.finish();
+      let refused = "";
+      try { await src.finish(); } catch (e) { if (!src.token) throw e; refused = e.message; }
+      const todo = src.takeRequests().filter(r => r[0] in SENT), what = todo.map(r => ({ names: "name", types: "throw type", ring_fixes: "ring", sectors: "toe board" })[r[0]]).join(" and ");
+      if (todo.length && src.token) {
+        if (src.canSave) try { for (const r of todo) await src.saveRequest(...r); news = sentText(todo.map(r => r[0])); } catch (e) { news = `The ${what} wasn't sent: ${e.message}`; }
+        else news = `The ${what} wasn't sent: ${refused || "the Dropbox app isn't allowed to save yet. Its owner has to turn on files.content.write in its Permissions tab."}`;
+      }
       if (!src.token) return gate({ code: "signin", message: "The videos and results are in a shared Dropbox folder. Sign in with the Dropbox account it is shared with." });
       $("#signout").hidden = false;
       $("#signout").onclick = async () => { await src.signOut(); location.reload(); };
@@ -523,11 +699,13 @@ async function start() {
   if (!index.clips.length) return say("No clips yet.");
   if (!(S.metric in index.metrics)) S.metric = Object.keys(index.metrics)[0];
   if (!(S.source in index.sources)) S.source = Object.keys(index.sources)[0];
+  if (index.me) GROUP.mine = index.me;
+  index.clips = order(index.clips);
   bind();
-  const ids = index.clips.map(c => c.id), mine = index.clips.filter(c => c.group === "mine" || index.watched).sort((p, q) => (q.date || "").localeCompare(p.date || "")).map(c => c.id);
+  const ids = index.clips.map(c => c.id), mine = index.clips.filter(c => c.group === "mine" || index.watched).map(c => c.id);
   const a = ids.includes(S.a) ? S.a : mine[0] ?? ids[0], b = ids.includes(S.b) ? S.b : mine[1] ?? ids[1] ?? ids[0];
-  P.A.select.value = a; P.B.select.value = b;
   const ok = await Promise.all([P.A.load(a), P.B.load(b)]);
   if (ok.every(Boolean)) { S.a = a; S.b = b; resync(false); }
+  if (news) flash(news);
 }
 start();

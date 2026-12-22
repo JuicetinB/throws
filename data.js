@@ -21,8 +21,9 @@ export class LocalSource {
 }
 
 // ---------------------------------------------------------------- Dropbox
-// Sign-in is OAuth 2 with PKCE: no secret and no server. The token is read-only, lasts a few hours and stays in this browser.
-const TOKEN = "dropbox-token", PENDING = "dropbox-signin", FOLDER = "dropbox-folder";
+// Sign-in is OAuth 2 with PKCE: no secret and no server. The token lasts a few hours and stays in this browser.
+// It can only read. Permission to save is asked for when someone sends a ring fix, a toe board, a name or a throw type, and lasts as long as that sign-in.
+const TOKEN = "dropbox-token", PENDING = "dropbox-signin", FOLDER = "dropbox-folder", REQUEST = "request", WRITE = "files.content.write";
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const random = () => b64(crypto.getRandomValues(new Uint8Array(32)));
 const home = () => location.origin + location.pathname.replace(/index\.html$/, "");
@@ -37,25 +38,27 @@ export class DropboxSource extends LocalSource {
     this.folder = localStorage.getItem(FOLDER) || DROPBOX.folder;
   }
 
-  get token() {
+  get saved() {
     try {
       const t = JSON.parse(localStorage.getItem(TOKEN));
-      return t && t.key === DROPBOX.appKey && t.until > Date.now() ? t.token : null;
+      return t && t.key === DROPBOX.appKey && t.until > Date.now() ? t : null;
     } catch { return null; }
   }
+  get token() { return this.saved?.token ?? null; }
+  get canSave() { return (this.saved?.scope ?? "").split(" ").includes(WRITE); }
 
   setFolder(path) {
     this.folder = "/" + path.trim().replace(/\\/g, "/").split("/").filter(Boolean).join("/");
     localStorage.setItem(FOLDER, this.folder);
   }
 
-  async signIn() {
+  async signIn(save = false) {
     const verifier = random(), state = random();
     const challenge = b64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
     sessionStorage.setItem(PENDING, JSON.stringify({ verifier, state }));
     this.leave("https://www.dropbox.com/oauth2/authorize?" + new URLSearchParams({
       client_id: DROPBOX.appKey, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", state,
-      redirect_uri: home(), scope: "files.metadata.read files.content.read", token_access_type: "online" }));
+      redirect_uri: home(), scope: "files.metadata.read files.content.read" + (save ? ` ${WRITE}` : ""), token_access_type: "online" }));
   }
 
   // Back from Dropbox with ?code=... : swap it for a token, and take it out of the address bar.
@@ -67,12 +70,12 @@ export class DropboxSource extends LocalSource {
     sessionStorage.removeItem(PENDING);
     history.replaceState(null, "", home() + (isHere() ? "?dropbox" : ""));
     if (!p || p.state !== q.get("state")) throw new SourceError("signin", "That sign-in didn't start on this page. Please sign in again.");
-    if (q.has("error")) throw new SourceError("signin", q.get("error") === "access_denied" ? "Access wasn't given, so the throws can't be shown." : `Dropbox said: ${q.get("error_description") || q.get("error")}`);
+    if (q.has("error")) throw new SourceError("signin", q.get("error") === "access_denied" ? "Dropbox access wasn't given." : `Dropbox said: ${q.get("error_description") || q.get("error")}`);
     const r = await fetch("https://api.dropboxapi.com/oauth2/token", { method: "POST", body: new URLSearchParams({
       code: q.get("code"), grant_type: "authorization_code", redirect_uri: home(), code_verifier: p.verifier, client_id: DROPBOX.appKey }) });
     const t = await r.json().catch(() => ({}));
     if (!r.ok || !t.access_token) throw new SourceError("signin", `Sign-in failed: ${t.error_description || t.error || r.status}`);
-    localStorage.setItem(TOKEN, JSON.stringify({ token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000, key: DROPBOX.appKey }));
+    localStorage.setItem(TOKEN, JSON.stringify({ token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000, scope: t.scope, key: DROPBOX.appKey }));
   }
 
   async signOut() {
@@ -81,9 +84,30 @@ export class DropboxSource extends LocalSource {
     if (t) await fetch("https://api.dropboxapi.com/2/auth/token/revoke", { method: "POST", headers: { Authorization: `Bearer ${t}` } }).catch(() => {});
   }
 
+  // --- requests: one small file per clip in results/ring_fixes/, sectors/, names/ or types/, which the desktop picks up
+  async saveRequest(dir, body) {
+    const r = await fetch("https://content.dropboxapi.com/2/files/upload", { method: "POST", body: new Blob([JSON.stringify(body)]), headers: {
+      Authorization: `Bearer ${this.token}`, "Content-Type": "application/octet-stream", "Dropbox-API-Arg": this.arg({ path: `${this.folder}/${dir}/${body.clip}.json`, mode: "overwrite", mute: true }) } });
+    if (r.ok) return;
+    const what = await r.text().catch(() => "");
+    if (what.includes("no_write_permission")) throw new SourceError("other", "You can only view the shared results folder. Ask its owner to let you edit it.");
+    if (r.status === 401) throw new SourceError("other", "Dropbox didn't allow saving. Send it again to sign in once more.");
+    throw new SourceError("other", `Dropbox couldn't save it (error ${r.status}). Try again.`);
+  }
+  // Signing in leaves the page, so the request waits in this tab until it is back.
+  // requests: [[dir, body], ...]
+  askToSave(requests) { sessionStorage.setItem(REQUEST, JSON.stringify(requests)); return this.signIn(true); }
+  takeRequests() {
+    const t = sessionStorage.getItem(REQUEST);
+    sessionStorage.removeItem(REQUEST);
+    try { return JSON.parse(t) ?? []; } catch { return []; }
+  }
+
+  // the argument travels in a header, which can't hold letters outside ASCII
+  arg(o) { return JSON.stringify(o).replace(/[\u007f-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")); }
+
   async get(path) {
-    // the argument travels in a header, which can't hold letters outside ASCII
-    const arg = JSON.stringify({ path: `${this.folder}/${path}` }).replace(/[\u007f-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    const arg = this.arg({ path: `${this.folder}/${path}` });
     for (let tries = 0; ; tries++) {
       const token = this.token;
       if (!token) throw new SourceError("signin", "Please sign in again: a sign-in lasts a few hours.");
