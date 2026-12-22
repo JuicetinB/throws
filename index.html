@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- the page can only talk to its own files and to Dropbox -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-jXJJIpeA41hhLCaAmwiErAKdRC7HVKByycbgwDKQ5u0='; style-src 'self'; img-src data:; media-src blob:; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Throw comparison</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Throw comparison</h1>
+  <span id="status" role="status"></span>
+  <span id="queue"></span>
+  <button id="signout" class="pill" hidden>Sign out</button>
+  <button id="theme" class="round" aria-label="Switch light and dark" title="Light / dark">◐</button>
+</header>
+
+<section class="bubble gate" id="gate" hidden aria-live="polite">
+  <h2 id="gtitle"></h2>
+  <p id="gtext"></p>
+  <form id="gform" hidden><label for="gpath">Folder in your Dropbox</label><input id="gpath" type="text" autocomplete="off" spellcheck="false"><button class="pill">Open</button></form>
+  <button id="gsign" class="pill main" hidden>Sign in with Dropbox</button>
+  <p class="note" id="gnotes" hidden>Only people the results folder is shared with can see anything. This site can read your Dropbox files but never change them, and it only opens the results folder.</p>
+</section>
+
+<main>
+  <section class="videos" aria-label="Videos">
+    <article class="bubble clip" data-side="A">
+      <label class="pick"><i class="key a"></i><span class="sr">Clip A</span><select></select></label>
+      <div class="pane"><video muted playsinline preload="auto"></video><canvas></canvas>
+        <span class="tag ev"></span><span class="off"></span>
+        <div class="zoom"><button class="round" data-z="1.5" aria-label="Zoom in">+</button><button class="round" data-z="0.6667" aria-label="Zoom out">−</button></div>
+      </div>
+      <p class="info"></p>
+    </article>
+    <article class="bubble clip" data-side="B">
+      <label class="pick"><i class="key b"></i><span class="sr">Clip B</span><select></select></label>
+      <div class="pane"><video muted playsinline preload="auto"></video><canvas></canvas>
+        <span class="tag ev"></span><span class="off"></span>
+        <div class="zoom"><button class="round" data-z="1.5" aria-label="Zoom in">+</button><button class="round" data-z="0.6667" aria-label="Zoom out">−</button></div>
+      </div>
+      <p class="info"></p>
+    </article>
+  </section>
+
+  <section class="bubble transport" aria-label="Playback">
+    <button id="prev" class="round" aria-label="Back one frame">‹</button>
+    <button id="play" class="round big" aria-label="Play">▶</button>
+    <button id="next" class="round" aria-label="Forward one frame">›</button>
+    <input id="scrub" type="range" min="0" max="1" step="any" aria-label="Position">
+    <select id="speed" aria-label="Playback speed"><option>0.1</option><option>0.25</option><option>0.5</option><option>1</option></select>
+  </section>
+
+  <section class="bubble graph" aria-label="Graph">
+    <div class="ghead">
+      <label class="metric"><span class="sr">Graph</span><select id="metric"></select></label>
+      <div class="seg" id="source" role="radiogroup" aria-label="Source"></div>
+    </div>
+    <h2 id="gname"></h2>
+    <div class="now" id="now"></div>
+    <div class="plot"><svg id="plot" role="img" aria-label="Graph of both throws"></svg><div id="tip" hidden></div></div>
+    <p class="note" id="gnote"></p>
+  </section>
+
+  <section class="bubble picks" aria-label="Clips and graph" hidden></section>
+
+  <section class="bubble options" aria-label="Options">
+    <h2>Options</h2>
+    <label class="row"><span>Sync</span><select id="mode"><option value="phase">Phase-matched</option><option value="event">Align on event</option><option value="start">Clip start</option></select></label>
+    <label class="row"><span>Zero at</span><select id="anchor"></select></label>
+    <label class="row"><span>Show</span><select id="range"><option value="throw">The throw</option><option value="all">Whole clip</option></select></label>
+    <div class="row"><span>Shift B</span><span class="stepper"><button class="round" id="offm" aria-label="Shift B back one frame">−</button><output id="off">0 frames</output><button class="round" id="offp" aria-label="Shift B forward one frame">+</button></span></div>
+    <label class="row"><span>Minimum confidence (RTM)</span><span class="slide"><input id="thr" type="range" min="0" max="7" step="0.1"><output id="thrv"></output></span></label>
+    <label class="row"><span>Skeleton on video</span><input type="checkbox" class="sw" id="skel"></label>
+    <label class="row"><span>Zoom follows athlete</span><input type="checkbox" class="sw" id="follow"></label>
+    <label class="row"><span>Smooth graph (3 frames)</span><input type="checkbox" class="sw" id="smooth"></label>
+    <label class="row"><span>Facing angles 0–360°</span><input type="checkbox" class="sw" id="mod"></label>
+    <button id="resetz" class="pill">Reset zoom</button>
+  </section>
+
+  <section class="bubble ring" aria-label="Ring from above">
+    <h2>Ring from above</h2>
+    <canvas id="ring"></canvas>
+    <div class="chips" id="layers"></div>
+    <p class="note">Thick bar: hips, with an arrow for facing. Thin bar: shoulders. Dashed foot: in the air, so its position is unreliable. Hips and shoulders are drawn over the feet.</p>
+  </section>
+
+  <section class="bubble table" aria-label="Values at each event">
+    <h2>At each event</h2>
+    <p class="note" id="tname"></p>
+    <table><thead><tr><th scope="col">Event</th><th scope="col"><i class="key a"></i>A</th><th scope="col"><i class="key b"></i>B</th><th scope="col">B − A</th></tr></thead><tbody id="rows"></tbody></table>
+  </section>
+</main>
+<script>if (location.protocol === "file:") document.getElementById("status").textContent = "Opened as a file, so it can't load the throws. Run web_serve.py and open http://localhost:8123";</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
