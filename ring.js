@@ -19,11 +19,18 @@ export function homography([yaw, pitch, roll, d, h], K) {
   const t = i => R[3 * i] * d - R[3 * i + 2] * h;
   return mul(K, [R[0], R[1], t(0), R[3], R[4], t(1), R[6], R[7], t(2)]);
 }
-export function outline(H, n = 120) {
-  return [...Array(n)].map((_, i) => {
-    const a = 2 * Math.PI * i / n, x = RING_R * Math.cos(a), y = RING_R * Math.sin(a), w = H[6] * x + H[7] * y + H[8];
+export function outline(H, r = RING_R, x0 = 0, y0 = 0) {
+  return [...Array(120)].map((_, i) => {
+    const a = Math.PI * i / 60, x = x0 + r * Math.cos(a), y = y0 + r * Math.sin(a), w = H[6] * x + H[7] * y + H[8];
     return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w];
   });
+}
+
+// The 2.135 m circle in the picture of a clip. For a throw from a larger one it lies inside that, backs together (as in the ring view).
+// H has the marked circle scaled to 2.135 m, so everything here is smaller by big.
+export function virtual(H, clip) {
+  const big = (clip.ring_d ?? 2 * RING_R) / (2 * RING_R), back = RING_R * (1 - 1 / big), a = (clip.sector_deg || 0) * Math.PI / 180;
+  return outline(H, RING_R / big, -back * Math.cos(a), -back * Math.sin(a));
 }
 
 // distance of each point to the projected ring, px (Sampson)
@@ -89,10 +96,16 @@ export function boardAngles(H, K, pts) {
   });
 }
 
+// Weight throw: direction (deg) from the ring's centre to a point on the floor, as sector.measure_floor. null: above the horizon or too near the centre.
+export function floorAngle(H, [x, y]) {
+  const I = inv(H), w = I[6] * x + I[7] * y + I[8], X = (I[0] * x + I[1] * y + I[2]) / w, Y = (I[3] * x + I[4] * y + I[5]) / w;
+  return (H[6] * X + H[7] * Y + H[8]) * H[8] <= 0 || Math.hypot(X, Y) < 0.5 * RING_R ? null : Math.atan2(Y, X) * 180 / Math.PI;
+}
+
 // ---------------------------------------------------------------- the marking screen
 const $ = q => document.querySelector(q);
 export const Fix = {
-  // o: {board (mark the toe board, not the ring), id, name, clip, url (of its video), frame, send(payload)}
+  // o: {board (mark the toe board, not the ring), circle (its diameter now, m), id, name, clip, url (of its video), frame, send(payload)}
   open(o) {
     Object.assign(this, o, { pts: [], sel: -1, fit: null, view: null, asked: null });
     if (!this.video) this.bind();
@@ -101,9 +114,10 @@ export const Fix = {
     $("#fixname").textContent = o.name;
     $("#fixtitle").textContent = o.board ? "Center the sector" : "Mark the ring";
     $("#fixsend").textContent = o.board ? "Use this center" : "Use this ring";
-    $("#fixtall").hidden = o.board; $("#fixnone").hidden = !(o.board && o.clip.sector_deg);
+    $("#fixtall").hidden = $("#fixround").hidden = $("#fixsize").hidden = o.board; $("#fixcircle").value = o.circle === 2.5 ? "2.5" : "2.135"; $("#fixnone").hidden = !(o.board && o.clip.sector_deg);
     $("#fixframe").max = o.clip.n - 1; $("#fixframe").value = o.frame;
     $("#fixheight").value = "";
+    this.floor = !!(o.board && o.clip.weight);                      // no toe board: one point on the floor instead of its two ends
     this.panel(false);
     $("#fix").showModal();
     this.update();
@@ -117,7 +131,7 @@ export const Fix = {
     $("#fixframe").oninput = e => { this.frame = +e.target.value; this.seek(); this.board ? this.update() : this.draw(); };
     $("#fixdel").onclick = () => { this.pts.splice(this.sel, 1); this.sel = this.pts.length - 1; this.update(); };
     $("#fixclear").onclick = () => { this.pts = []; this.sel = -1; this.update(); };
-    $("#fixheight").oninput = () => this.update();
+    $("#fixheight").oninput = $("#fixcircle").onchange = () => this.update(); $("#fixsize").onclick = () => this.submit(false, true);
     $("#fixin").onclick = () => this.zoom(this.box.clientWidth / 2, this.box.clientHeight / 2, 1.6);
     $("#fixout").onclick = () => this.zoom(this.box.clientWidth / 2, this.box.clientHeight / 2, 1 / 1.6);
     $("#fixsend").onclick = () => this.submit(); $("#fixnone").onclick = () => this.submit(true);
@@ -168,9 +182,9 @@ export const Fix = {
       on.set(e.pointerId, p);
     });
     const up = e => {
-      if (!on.delete(e.pointerId) || on.size || moved || grab >= 0 || e.type !== "pointerup") return;
+      if (!on.delete(e.pointerId) || on.size || moved || grab >= 0 || this.still || e.type !== "pointerup") return;
       const [k, x, y] = this.view, q = [(start[0] - x) / k, (start[1] - y) / k];
-      if (this.pts.length >= (this.board ? 2 : 40) || q[0] < 0 || q[1] < 0 || q[0] > this.clip.size[0] || q[1] > this.clip.size[1]) return;
+      if (this.pts.length >= (this.floor ? 1 : this.board ? 2 : 40) || q[0] < 0 || q[1] < 0 || q[0] > this.clip.size[0] || q[1] > this.clip.size[1]) return;
       this.sel = this.pts.push(q) - 1; this.update();
     };
     for (const n of ["pointerup", "pointercancel"]) b.addEventListener(n, up);
@@ -178,7 +192,17 @@ export const Fix = {
 
   height() { const t = $("#fixheight").value.trim().replace(",", "."), h = +t; return !t ? null : h >= 0.05 && h <= 5 ? h : NaN; },
   ringNow() { const H = this.clip.ring?.H?.slice(9 * this.frame, 9 * this.frame + 9); return H?.length === 9 && H[0] !== null ? H : null; },
+  updateFloor() {
+    const n = this.pts.length, H = this.ringNow(), a = H && n ? floorAngle(H, this.pts[0]) : null, bad = !H || n > 0 && a === null;
+    this.mid = a;
+    $("#fixinfo").textContent = !H ? "This frame has no ring: choose another one." : !n ? "Tap the floor in the middle of the sector, well in front of the ring. The painted centre line is best."
+      : bad ? "That point gives no direction. Put it on the floor, outside the ring." : `The throw goes ${Math.abs(a).toFixed(0)}\u00b0 to the ${a > 0 ? "left" : "right"} of the camera's line.`;
+    $("#fixinfo").classList.toggle("bad", bad);
+    $("#fixframe").disabled = n > 0; $("#fixdel").disabled = $("#fixclear").disabled = !n; $("#fixsend").disabled = a === null;
+    this.draw();
+  },
   updateBoard() {
+    if (this.floor) return this.updateFloor();
     const n = this.pts.length, H = this.ringNow(), a = H && n ? boardAngles(H, camera(this.clip.size), this.pts) : [];
     let t = ["Tap one end of the toe board. Pinch or use + to zoom in.", "Now tap its other end.", ""][n], bad = false;
     this.mid = null;
@@ -197,13 +221,13 @@ export const Fix = {
   },
   update() {
     if (this.board) return this.updateBoard();
-    const n = this.pts.length, h = this.height();
-    this.fit = n >= 5 && !Number.isNaN(h) ? fitRing(this.pts, this.clip.size, h) : null;
+    const n = this.pts.length, h = this.height(), big = +$("#fixcircle").value / (2 * RING_R);        // a discus circle is fitted as a 2.135 m one
+    this.fit = n >= 5 && !Number.isNaN(h) ? fitRing(this.pts, this.clip.size, h && h / big) : null;
     let t = "", bad = false;
     if (Number.isNaN(h)) { t = "The phone's height must be between 0.05 and 5 m."; bad = true; }
     else if (!this.fit) t = n ? `${n} of at least 5 points. Spread them as far around the ring as you can see.` : "Tap points on the ring's rim. Pinch or use + to zoom in, drag a point to adjust it.";
     else {
-      const far = Math.max(...this.fit.err), [, , , d, up] = this.fit.pose;
+      const far = Math.max(...this.fit.err), [d, up] = this.fit.pose.slice(3).map(v => v * big);
       t = `Green is the ring through your ${n} points: phone ${up.toFixed(2)} m up, ${d.toFixed(1)} m from its centre.`;
       if (far > 0.004 * Math.max(...this.clip.size)) { t += " A point is off the line: check it's on the rim."; bad = true; }
       else if (up < 0.3 || up > 2.5 || d < 2 || d > 15) { t += " That's an unlikely place for the phone: spread the points wider."; bad = true; }
@@ -211,7 +235,7 @@ export const Fix = {
     }
     $("#fixinfo").textContent = t; $("#fixinfo").classList.toggle("bad", bad);
     $("#fixframe").disabled = n > 0; $("#fixdel").disabled = $("#fixclear").disabled = !n;
-    $("#fixsend").disabled = !this.fit;
+    $("#fixsend").disabled = !this.fit; $("#fixsize").disabled = +$("#fixcircle").value === (this.circle === 2.5 ? 2.5 : 2.135);
     this.draw();
   },
   draw() {
@@ -228,7 +252,7 @@ export const Fix = {
     };
     const old = this.ringNow();
     if (old) line(old, "#d0d0d0", [6, 5]);
-    if (this.board && old && this.mid !== null && this.pts.length === 2) {       // green: from the ring's centre to the middle of the board
+    if (this.board && old && this.mid !== null && this.pts.length === (this.floor ? 1 : 2)) {       // green: from the ring's centre to the middle of the board
       const at = (r, d) => { const X = r * Math.cos(rad(d)), Y = r * Math.sin(rad(d)), w = old[6] * X + old[7] * Y + old[8]; return [(old[0] * X + old[1] * Y + old[2]) / w * k + x, (old[3] * X + old[4] * Y + old[5]) / w * k + y]; };
       for (const [c, lw] of [["#000000a0", 5], ["#3cff3c", 3]]) { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.moveTo(...at(0, 0)); g.lineTo(...at(RING_R, this.mid)); g.stroke(); }
     }
@@ -242,11 +266,13 @@ export const Fix = {
 
   // ask: true shows the step before Dropbox's permission page
   panel(ask) { $("#fixtools").hidden = ask; $("#fixask").hidden = !ask; $("#fixinfo").hidden = ask; if (!ask && this.clip) this.update(); },
-  async submit(none = false) {
-    const h = this.height(), send = $("#fixsend"), off = send.disabled;
-    const payload = this.board ? { version: 1, clip: this.id, frame: this.frame, points: none ? null : this.pts.map(p => p.map(v => Math.round(v * 10) / 10)), video_size: this.clip.size, made: new Date().toISOString() } : { version: 1, clip: this.id, frame: this.frame, points: this.pts.map(p => p.map(v => Math.round(v * 10) / 10)), camera_height: h, video_size: this.clip.size };
-    send.disabled = true; $("#fixinfo").textContent = "Sending…";
+  // size: the same ring, taken as the chosen circle; the marks aren't sent
+  async submit(none = false, size = false) {
+    const h = this.height(), send = $("#fixsend"), only = $("#fixsize"), off = send.disabled, off2 = only.disabled, circle = +$("#fixcircle").value;
+    const payload = this.board ? { version: 1, clip: this.id, frame: this.frame, points: none ? null : this.pts.map(p => p.map(v => Math.round(v * 10) / 10)), video_size: this.clip.size, made: new Date().toISOString() }
+      : size ? { version: 1, clip: this.id, points: null, circle, made: new Date().toISOString() } : { version: 1, clip: this.id, circle, frame: this.frame, points: this.pts.map(p => p.map(v => Math.round(v * 10) / 10)), camera_height: h, video_size: this.clip.size };
+    send.disabled = only.disabled = true; $("#fixinfo").textContent = "Sending…";
     try { await this.send(payload); } catch (e) { $("#fixinfo").textContent = e.message; $("#fixinfo").classList.add("bad"); }
-    send.disabled = off;
+    send.disabled = off; only.disabled = off2;
   },
 };

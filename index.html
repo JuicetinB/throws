@@ -25,7 +25,7 @@
   <p id="gtext"></p>
   <form id="gform" hidden><label for="gpath">Folder in your Dropbox</label><input id="gpath" type="text" autocomplete="off" spellcheck="false"><button class="pill">Open</button></form>
   <button id="gsign" class="pill main" hidden>Sign in with Dropbox</button>
-  <p class="note" id="gnotes" hidden>Only people the results folder is shared with can see anything. This site can read your Dropbox files but not change them, and it only opens the results folder. It asks separately if you ever save a ring fix, a toe board, a name or a throw type.</p>
+  <p class="note" id="gnotes" hidden>Only people the results folder is shared with can see anything. This site can read your Dropbox files but not change them, and it only opens the results folder. It asks separately if you ever save a ring fix, a toe board, step times, a name or a throw type.</p>
 </section>
 
 <main>
@@ -78,6 +78,8 @@
     <label class="row"><span>Minimum confidence (RTM)</span><span class="slide"><input id="thr" type="range" min="0" max="7" step="0.1"><output id="thrv"></output></span></label>
     <label class="row"><span>Skeleton on video</span><input type="checkbox" class="sw" id="skel"></label>
     <label class="row"><span>Ring on video</span><input type="checkbox" class="sw" id="rim"></label>
+    <label class="row weight" hidden><span>Footprints on video</span><input type="checkbox" class="sw" id="vprints"></label>
+    <label class="row weight" hidden><span>Ball trace on video</span><input type="checkbox" class="sw" id="vball"></label>
     <label class="row"><span>Zoom follows athlete</span><input type="checkbox" class="sw" id="follow"></label>
     <label class="row"><span>Smooth graph (3 frames)</span><input type="checkbox" class="sw" id="smooth"></label>
     <label class="row"><span>Facing angles 0–360°</span><input type="checkbox" class="sw" id="mod"></label>
@@ -90,10 +92,16 @@
     <div class="chips" id="layers"></div>
     <div class="chips"><button id="fixA" hidden><i class="key a"></i>Fix ring of A</button><button id="fixB" hidden><i class="key b"></i>Fix ring of B</button></div>
     <div class="chips"><button id="secA" hidden><i class="key a"></i>Center sector of A</button><button id="secB" hidden><i class="key b"></i>Center sector of B</button></div>
-    <p class="note">Thick bar: hips, with an arrow for facing. Thin bar: shoulders. Dashed foot: in the air, so its position is unreliable. Hips and shoulders are drawn over the feet.</p>
+    <p class="note" id="ringnote"></p>
   </section>
 
-  <section class="bubble table" aria-label="Values at each event">
+  <section class="bubble table" aria-label="Times and values at each event">
+    <div id="turns" hidden>
+      <h2>Time of each turn</h2>
+      <table><thead><tr><th scope="col">Landing to landing</th><th scope="col"><i class="key a"></i>A</th><th scope="col"><i class="key b"></i>B</th><th scope="col">B − A</th></tr></thead><tbody id="turnrows"></tbody></table>
+      <p class="note" id="turnnote"></p>
+    </div>
+    <div class="chips"><button id="stpA" hidden><i class="key a"></i>Adjust steps of A</button><button id="stpB" hidden><i class="key b"></i>Adjust steps of B</button></div>
     <h2>At each event</h2>
     <p class="note" id="tname"></p>
     <table><thead><tr><th scope="col">Event</th><th scope="col"><i class="key a"></i>A</th><th scope="col"><i class="key b"></i>B</th><th scope="col">B − A</th></tr></thead><tbody id="rows"></tbody></table>
@@ -108,8 +116,9 @@
     <p id="fixinfo" role="status"></p>
     <div id="fixtools">
       <label class="row"><span>Frame</span><input id="fixframe" type="range" min="0" max="1" step="1"></label>
+      <label class="row" id="fixround"><span>Circle</span><select id="fixcircle"><option value="2.135">2.135 m (shot put, weight)</option><option value="2.5">2.5 m (discus)</option></select></label>
       <label class="row" id="fixtall"><span>Phone height in m, if you know it</span><input id="fixheight" type="text" inputmode="decimal" autocomplete="off"></label>
-      <div class="fixbar"><button id="fixdel" class="pill">Remove point</button><button id="fixclear" class="pill">Clear</button><button id="fixnone" class="pill" hidden>Remove old mark</button><button id="fixsend" class="pill main">Use this ring</button></div>
+      <div class="fixbar"><button id="fixdel" class="pill">Remove point</button><button id="fixclear" class="pill">Clear</button><button id="fixnone" class="pill" hidden>Remove old mark</button><button id="fixsize" class="pill">Change only the circle's size</button><button id="fixsend" class="pill main">Use this ring</button></div>
       <p class="note">Grey dashes: the ring used now. To change the frame, clear the points first.</p>
     </div>
     <div id="fixask" hidden>
@@ -119,8 +128,28 @@
   </div>
 </div></dialog>
 
+<dialog id="stp" aria-labelledby="stptitle"><div class="fixbox">
+  <div class="calbar"><h2 id="stptitle">Adjust steps</h2><span class="note" id="stpname"></span><button id="stpclose" class="round" aria-label="Close">×</button></div>
+  <div class="stage"><video muted playsinline preload="auto"></video><span class="tag ev" id="stptag"></span>
+    <div class="zoom"><button class="round" id="stpin" aria-label="Zoom in">+</button><button class="round" id="stpout" aria-label="Zoom out">−</button></div></div>
+  <div class="fixside">
+    <div id="stptools">
+      <div class="chips" id="stplist"></div>
+      <p id="stpinfo" role="status"></p>
+      <div class="move"><button id="stpless" class="pill">‹ One frame earlier</button><button id="stpmore" class="pill">One frame later ›</button></div>
+      <div class="fixbar"><button id="stpfeet" class="pill">Reset zoom</button><button id="stpfound" class="pill">As detected</button><button id="stpsend" class="pill main">Save</button></div>
+      <p class="note">The picture shows the step's own frame. A landing is the first frame with the foot on the ground, a lift the first with it off. Saving redoes the clip.</p>
+    </div>
+    <div id="stpask" hidden>
+      <p>Saving needs one more yes in Dropbox. Until now this site could only read your files; Dropbox will ask whether it may also change them. It only saves ring and toe board marks, step times, names and throw types, in the results folder. Your changes are kept.</p>
+      <div class="fixbar"><button id="stpback" class="pill">Back</button><button id="stpgo" class="pill main">Continue to Dropbox</button></div>
+    </div>
+  </div>
+</div></dialog>
+
 <dialog id="cal" aria-labelledby="caltitle"><div class="cal">
-  <div class="calbar"><i class="key"></i><h2 id="caltitle"></h2><select id="who" aria-label="Whose throws"></select><button id="calclose" class="round" aria-label="Close">×</button></div>
+  <div class="calbar"><i class="key"></i><h2 id="caltitle"></h2><button id="calclose" class="round" aria-label="Close">×</button>
+    <div class="calpick"><select id="who" aria-label="Whose throws"></select><div class="seg" id="sport" role="radiogroup" aria-label="Sport"><button role="radio" data-v="shot">Shot put</button><button role="radio" data-v="weight">Weight</button></div></div></div>
   <div class="calbar" id="calhead"><button id="calprev" class="round" aria-label="Earlier month with throws">‹</button><b id="calmonth" aria-live="polite"></b><button id="calnext" class="round" aria-label="Later month with throws">›</button></div>
   <div id="days"></div>
   <button id="nodate" class="pill"></button>
@@ -134,9 +163,10 @@
     <div class="chips" id="rennames"></div>
     <label class="row"><span>Name</span><input id="renname" type="text" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="No name"></label>
     <label class="row"><span>Throw type</span><select id="rentype"></select></label>
+    <label class="row"><span>Circle</span><select id="rencircle"><option value="2.135">2.135 m (shot put, weight)</option><option value="2.5">2.5 m (discus)</option></select></label>
     <p id="renmsg" role="status"></p>
     <div class="fixbar"><button id="renok" class="pill main">Save</button></div>
-    <p class="note">Pick a name or type a new one. A new type redoes the clip with the steps of that kind of throw.</p>
+    <p class="note">Pick a name or type a new one. A new type or circle redoes the clip.</p>
   </form>
   <div id="renask" hidden>
     <p>Saving needs one more yes in Dropbox. Until now this site could only read your files; Dropbox will ask whether it may also change them. It only saves ring and toe board marks, names and throw types, in the results folder.</p>

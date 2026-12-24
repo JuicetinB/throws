@@ -61,7 +61,7 @@ const mod = (a, n) => ((a % n) + n) % n;
 export const wrap180 = a => mod(a + 180, 360) - 180;
 
 // {v: numbers or null, unit}, or null when the source doesn't have it for this clip
-export function values(clip, metric, source, { smooth, thr, mod360 }) {
+export function values(clip, metric, source, { smooth, thr, mod360, raw = false }) {
   const e = clip.series[metric]?.[source];
   if (!e) return null;
   let v = e.v;
@@ -72,7 +72,7 @@ export function values(clip, metric, source, { smooth, thr, mod360 }) {
       return !w.length ? null : w.length === 2 ? (w[0] + w[1]) / 2 : w[w.length >> 1];
     });
   }
-  const wrap = mod360 && ABSOLUTE.has(metric);
-  v = v.map((x, i) => x === null || !(e.c[i] >= thr) ? null : wrap ? mod(x, 360) : x);
+  const wrap = mod360 && ABSOLUTE.has(metric), shift = raw ? 0 : e.shift ?? 0;    // weight throw: shown from the back of the ring, drawn from the sector
+  v = v.map((x, i) => x === null || !(e.c[i] >= thr) ? null : wrap ? mod(x + shift, 360) : x + shift);
   return { v, unit: e.unit };
 }
