@@ -1,11 +1,24 @@
 // Time mapping and series handling, the same rules as compare_gui.py (App.frame_of, _knots, _values). No page access here.
 export const ABSOLUTE = new Set(["hip_facing", "shoulder_facing", "r_foot", "l_foot"]);   // measured from the sector
 
-function knots(A, B, events) {
+const turns = c => [1, 2, 3, 4, 5, 6].filter(i => `T${i}` in c.events).length;
+
+// Which event of A goes with which of B. Weight throws with different numbers of turns: counted back from the release when the zero is the
+// release or the last landing (3rd turn with 4th), else by number (3rd with 3rd) and nothing after the last turn both have.
+function pairs(A, B, events, anchor) {
+  const na = turns(A), nb = turns(B), n = Math.min(na, nb), T = [...Array(n)].map((_, i) => i + 1);
+  if (n && na !== nb) {
+    if (anchor === "release" || anchor === "R_TD") return [...T.map(i => [`T${na - n + i}`, `T${nb - n + i}`]), ["release", "release"]];
+    return ["start", "R_off", ...T.map(i => `T${i}`)].map(e => [e, e]);
+  }
+  return [...events].sort((a, b) => (A.events[a] ?? 0) - (A.events[b] ?? 0)).filter(e => e !== "R_lift").map(e => [e, e]);      // in a glide L_off comes before R_off; R_lift has no fixed order against release
+}
+
+function knots(A, B, events, anchor) {
   const ka = [], kb = [];
-  for (const e of [...events].sort((a, b) => (A.events[a] ?? 0) - (A.events[b] ?? 0))) {      // in a glide L_off comes before R_off
-    if (e === "R_lift" || !(e in A.events) || !(e in B.events)) continue;   // R_lift has no fixed order against release
-    const ta = A.events[e] / A.fps, tb = B.events[e] / B.fps;
+  for (const [a, b] of pairs(A, B, events, anchor)) {
+    if (!(a in A.events) || !(b in B.events)) continue;
+    const ta = A.events[a] / A.fps, tb = B.events[b] / B.fps;
     if (!ka.length || (ta > ka.at(-1) && tb > kb.at(-1))) { ka.push(ta); kb.push(tb); }
   }
   return [ka, kb];
@@ -26,9 +39,11 @@ export class Sync {
   // mode: "phase" | "event" | "start"; off: extra frames for B
   constructor(A, B, events, mode, anchor, off) {
     Object.assign(this, { c: { A, B }, mode, off });
-    [this.ka, this.kb] = knots(A, B, events);
+    [this.ka, this.kb] = knots(A, B, events, anchor);
     this.zero = {};
-    for (const s of "AB") this.zero[s] = mode === "start" ? 0 : (this.c[s].events[anchor] ?? 0) / this.c[s].fps;
+    const at = (c, e) => c.events[e] / c.fps, both = `T${Math.min(turns(A), turns(B))}`;
+    for (const [s, c, o] of [["A", A, B], ["B", B, A]])       // a turn only the other clip has: as long after the last turn both have
+      this.zero[s] = mode === "start" ? 0 : anchor in c.events ? at(c, anchor) : anchor in o.events && both in c.events ? at(c, both) + at(o, anchor) - at(o, both) : 0;
   }
   frame(s, m) {
     const c = this.c[s];

@@ -212,7 +212,7 @@ class Pane {
     if (c.ball && !out) this.trace(g, f, x0, y0, k);
     const here = Object.entries(c.events).filter(([e, ef]) => ef === f && !(e === "R_TD" && c.events.T1 !== undefined)).map(([e]) => EVENT[e][1]);
     this.tagEv.textContent = out ? "" : here.join(", ");
-    const ms = Math.round((f - (c.events[zero] ?? 0)) / c.fps * 1000);
+    const ms = Math.round((f - (c.events[zero] ?? sync.zero[this.side] * c.fps)) / c.fps * 1000);
     this.info.textContent = `frame ${f} / ${c.n - 1} · ${ms > 0 ? "+" : ""}${ms} ms`;
   }
 }
