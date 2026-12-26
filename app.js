@@ -253,7 +253,7 @@ function draw() {
 // ---------------------------------------------------------------- graph
 let G = null;                                                    // {x, y, data, unit...} of the last full draw
 const opts = () => ({ smooth: S.smooth, thr: S.thr, mod360: S.mod });
-const show = (v, unit) => v === null || v === undefined ? "–" : unit === "deg" ? `${v.toFixed(1)}°` : unit === "m" ? `${v.toFixed(2)} m` : `${v.toFixed(2)} torso`;
+const show = (v, unit) => v === null || v === undefined ? "–" : unit === "deg" ? `${v.toFixed(1)}°` : unit === "m" ? `${v.toFixed(2)} m` : unit === "m/s" ? `${v.toFixed(1)} m/s` : `${v.toFixed(2)} torso`;
 const svg = (tag, at, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in at) e.setAttribute(k, at[k]); if (text !== undefined) e.textContent = text; return e; };
 
 function ticks(a, b, n) {
@@ -329,12 +329,14 @@ function drawGraph() {
 
   const notes = [];
   const names = Object.entries(index.has).filter(([, h]) => h.includes(S.source)).length;
-  if (!index.has[S.metric].includes(S.source)) notes.push(`${S.source} doesn't have this graph (it has ${names} of ${Object.keys(index.metrics).length}).`);
+  if (S.metric === "ball_speed" && !data.A && !data.B && S.source === "SAM") notes.push("Weight throws only.");
+  else if (!index.has[S.metric].includes(S.source)) notes.push(`${S.source} doesn't have this graph (it has ${names} of ${Object.keys(index.metrics).length}).`);
   else for (const s of "AB") if (!data[s]) notes.push(`${s}: not available${P[s].clip.weight && P[s].clip.ring ? ": for a weight throw use SAM" : P[s].clip.ring ? "" : ", this clip has no ring"}.`);
   const back = ["A", "B"].filter(s => P[s].clip.weight);
   if (ABSOLUTE.has(S.metric) && back.length) notes.push(back.length === 2 ? "0\u00b0 = back of the ring, 180\u00b0 = sector." : `0\u00b0 = back of the ring for ${back[0]} (weight throw), the sector for ${back[0] === "A" ? "B" : "A"}.`);
   if (data.A && data.B && data.A.unit !== data.B.unit) notes.push("Not comparable: one clip is in metres and the other, without a ring, in torso lengths.");
-  if (S.source === "SAM" && data.A) notes.push("SAM covers the turn only.");
+  if (S.metric === "ball_speed") { if (data.A || data.B) notes.push("Estimated from the ball trace, from the first lift to the release."); }
+  else if (S.source === "SAM" && data.A) notes.push("SAM covers the turn only.");
   $("#gnote").textContent = notes.join(" ");
   drawTable();
   drawTurns();
@@ -514,6 +516,7 @@ function anchors() {
   $("#anchor").replaceChildren(...listed().filter(e => can.includes(e)).map(e => new Option(EVENT[e][1] + (e === "R_TD" && can.includes("T1") ? " (last turn)" : ""), e))); $("#anchor").value = zero;
   const ball = !!(P.A.clip.ball || P.B.clip.ball), w = ["A", "B"].filter(s => P[s].clip.weight);
   for (const e of document.querySelectorAll(".weight")) e.hidden = !ball;
+  for (const o of $("#metric").options) if (o.value === "ball_speed") o.hidden = o.disabled = !w.length && S.metric !== o.value;       // weight throws only
   layers();
   $("#ringnote").textContent = (ball ? "Shoes: both feet at each landing of the right foot, right one filled. X: the ball then, with the turn's number (cyan A, magenta B). Dashed path: ball hidden, estimated. " + (w.length ? "Uncoloured shoes: now, dashed in the air. " : "") + "Thick bar: hips, thin bar: shoulders."
     : "Thick bar: hips, with an arrow for facing. Thin bar: shoulders. Dashed foot: in the air, so its position is unreliable. Hips and shoulders are drawn over the feet.");
